@@ -1,0 +1,282 @@
+-- Black Hub | ธีมฟ้า-ดำ | หาเซิร์ฟเวอร์คนน้อย (1-2 คน) | ปิดแล้วซ่อน UI ทั้งหมด (Luau)
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+
+local player = Players.LocalPlayer
+local placeId = game.PlaceId
+local currentJobId = game.JobId
+
+local MIN_PLAYERS = 1
+local MAX_PLAYERS = 2
+local isSearching = false
+
+-- เลือกฟังก์ชัน HTTP ตามตัวรันที่มี
+local function httpGet(url)
+	if type(game.HttpGet) == "function" then
+		local ok, res = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok and res then
+			return res
+		end
+	end
+	if type(request) == "function" then
+		local ok, res = pcall(function()
+			return request({ Url = url, Method = "GET" })
+		end)
+		if ok and type(res) == "table" and res.Body then
+			return res.Body
+		end
+	end
+	return nil
+end
+
+-- ค้นหาเซิร์ฟเวอร์ที่มีผู้เล่น 1-2 คน (ถ้าไม่เจอเลย คืนค่า fallback ที่น้อยที่สุดแทน)
+local function findTargetServer()
+	local cursor = ""
+	local exactMatches = {}
+	local fallbackServer = nil
+
+	for _ = 1, 15 do
+		local url = string.format(
+			"https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s",
+			placeId,
+			cursor ~= "" and ("&cursor=" .. cursor) or ""
+		)
+
+		local raw = httpGet(url)
+		if not raw then
+			break
+		end
+
+		local ok, data = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if not ok or not data or type(data.data) ~= "table" then
+			break
+		end
+
+		for _, server in ipairs(data.data) do
+			local playing = server.playing
+			local maxPlayers = server.maxPlayers
+
+			if server.id ~= currentJobId
+				and type(playing) == "number"
+				and type(maxPlayers) == "number"
+				and playing < maxPlayers then
+
+				if playing >= MIN_PLAYERS and playing <= MAX_PLAYERS then
+					table.insert(exactMatches, server)
+				elseif playing > 0 and (not fallbackServer or playing < fallbackServer.playing) then
+					fallbackServer = server
+				end
+			end
+		end
+
+		if #exactMatches >= 5 then
+			break
+		end
+
+		if data.nextPageCursor and data.nextPageCursor ~= "" then
+			cursor = data.nextPageCursor
+		else
+			break
+		end
+	end
+
+	if #exactMatches > 0 then
+		return exactMatches[math.random(1, #exactMatches)], true
+	end
+
+	return fallbackServer, false
+end
+
+-- ล้าง UI เก่าถ้ามี
+local oldGui = CoreGui:FindFirstChild("BlackHubGui")
+if oldGui then
+	oldGui:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BlackHubGui"
+screenGui.ResetOnSpawn = false
+screenGui.Enabled = true
+pcall(function()
+	screenGui.Parent = CoreGui
+end)
+if not screenGui.Parent then
+	screenGui.Parent = player:WaitForChild("PlayerGui")
+end
+
+-- ปุ่มลอยสีฟ้า-ดำ (ลากย้ายได้)
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "BlackHubToggle"
+toggleBtn.Size = UDim2.new(0, 128, 0, 38)
+toggleBtn.Position = UDim2.new(0, 18, 0.5, -19)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(10, 22, 38)
+toggleBtn.BorderSizePixel = 0
+toggleBtn.TextColor3 = Color3.fromRGB(125, 211, 252)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 13
+toggleBtn.Text = "Black Hub"
+toggleBtn.Active = true
+toggleBtn.Draggable = true
+toggleBtn.Parent = screenGui
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 10)
+toggleCorner.Parent = toggleBtn
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromRGB(14, 165, 233)
+toggleStroke.Thickness = 1.2
+toggleStroke.Parent = toggleBtn
+
+-- หน้าต่างหลักของ Black Hub (ธีมฟ้า-ดำ)
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 256, 0, 146)
+mainFrame.Position = UDim2.new(0.5, -128, 0.5, -73)
+mainFrame.BackgroundColor3 = Color3.fromRGB(9, 13, 22)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Visible = true
+mainFrame.Parent = screenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 12)
+mainCorner.Parent = mainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(2, 132, 199)
+mainStroke.Thickness = 1.4
+mainStroke.Parent = mainFrame
+
+-- แถบหัวข้อ
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -48, 0, 36)
+titleLabel.Position = UDim2.new(0, 14, 0, 4)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.TextColor3 = Color3.fromRGB(56, 189, 248)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 15
+titleLabel.Text = "Black Hub"
+titleLabel.Parent = mainFrame
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 28, 0, 28)
+closeBtn.Position = UDim2.new(1, -36, 0, 8)
+closeBtn.BackgroundColor3 = Color3.fromRGB(15, 34, 58)
+closeBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 14
+closeBtn.Text = "X"
+closeBtn.Parent = mainFrame
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 7)
+closeCorner.Parent = closeBtn
+
+local closeStroke = Instance.new("UIStroke")
+closeStroke.Color = Color3.fromRGB(14, 165, 233)
+closeStroke.Thickness = 1
+closeStroke.Parent = closeBtn
+
+-- ข้อความสถานะ
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -28, 0, 22)
+statusLabel.Position = UDim2.new(0, 14, 0, 40)
+statusLabel.BackgroundTransparency = 1
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 12
+statusLabel.Text = "เป้า: 1-2 คน | พร้อมใช้งาน"
+statusLabel.Parent = mainFrame
+
+-- ปุ่มหาเซิร์ฟคนน้อย
+local searchBtn = Instance.new("TextButton")
+searchBtn.Size = UDim2.new(1, -28, 0, 44)
+searchBtn.Position = UDim2.new(0, 14, 0, 80)
+searchBtn.BackgroundColor3 = Color3.fromRGB(3, 105, 161)
+searchBtn.TextColor3 = Color3.fromRGB(240, 249, 255)
+searchBtn.Font = Enum.Font.GothamBold
+searchBtn.TextSize = 14
+searchBtn.Text = "หาเซิร์ฟคนน้อย"
+searchBtn.Parent = mainFrame
+
+local searchCorner = Instance.new("UICorner")
+searchCorner.CornerRadius = UDim.new(0, 10)
+searchCorner.Parent = searchBtn
+
+local searchStroke = Instance.new("UIStroke")
+searchStroke.Color = Color3.fromRGB(56, 189, 248)
+searchStroke.Thickness = 1.2
+searchStroke.Parent = searchBtn
+
+-- ปิด UI ให้หายไปทั้งหมด (ทั้งหน้าต่างและปุ่มลอย)
+local function hideAllUi()
+	screenGui.Enabled = false
+end
+
+toggleBtn.MouseButton1Click:Connect(hideAllUi)
+closeBtn.MouseButton1Click:Connect(hideAllUi)
+
+-- กด RightControl เพื่อเปิด UI กลับมาอีกครั้ง
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if not gameProcessed and input.KeyCode == Enum.KeyCode.RightControl then
+		screenGui.Enabled = not screenGui.Enabled
+	end
+end)
+
+-- ดักจับกรณีวาร์ปไม่สำเร็จ
+TeleportService.TeleportInitFailed:Connect(function(plr, teleportResult, errorMessage)
+	if plr == player then
+		isSearching = false
+		searchBtn.Text = "หาเซิร์ฟคนน้อย"
+		statusLabel.Text = "วาร์ปไม่สำเร็จ ลองใหม่อีกครั้ง"
+		warn("Teleport failed:", tostring(teleportResult), tostring(errorMessage))
+	end
+end)
+
+-- ทำงานเมื่อกดปุ่มหาเซิร์ฟคนน้อย
+searchBtn.MouseButton1Click:Connect(function()
+	if isSearching then
+		return
+	end
+	isSearching = true
+	searchBtn.Text = "กำลังค้นหา..."
+	statusLabel.Text = "กำลังสแกนเซิร์ฟ 1-2 คน..."
+
+	task.spawn(function()
+		local target, isExact = findTargetServer()
+		if not target then
+			statusLabel.Text = "ไม่พบเซิร์ฟว่าง ลองใหม่"
+			searchBtn.Text = "หาเซิร์ฟคนน้อย"
+			isSearching = false
+			return
+		end
+
+		if isExact then
+			statusLabel.Text = string.format("พบ %d/%d คน กำลังย้าย...", target.playing, target.maxPlayers)
+		else
+			statusLabel.Text = string.format("สำรอง %d/%d คน กำลังย้าย...", target.playing, target.maxPlayers)
+		end
+
+		local ok, err = pcall(function()
+			TeleportService:TeleportToPlaceInstance(placeId, target.id, player)
+		end)
+
+		if not ok then
+			warn("Teleport error:", tostring(err))
+			statusLabel.Text = "ย้ายเซิร์ฟไม่ได้"
+			searchBtn.Text = "หาเซิร์ฟคนน้อย"
+			isSearching = false
+		end
+	end)
+end)
